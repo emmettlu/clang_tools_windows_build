@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.isa }})
+    strategy:
+      fail-fast: false
+      matrix:
+        isa: [AVX2, AVX512]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: cmd
+    env:
+      _CL_: /arch:${{ matrix.isa }}
+
+    steps:
+      - name: Check out LLVM 22.1.8
+        uses: actions/checkout@v6
+        with:
+          repository: llvm/llvm-project
+          ref: refs/tags/llvmorg-22.1.8
+          path: llvm-project
+
+      - name: Set up Windows SDK
+        uses: emmettlu/setup-winsdk@v2
+        with:
+          version: 10.0.19041.0
+
+      - name: Set up MSVC
+        uses: emmettlu/setup-msvc@v2
+        with:
+          version: 143
+
+      - name: Configure CMake
+        run: |
+          cmake -S llvm-project/llvm -B build ^
+            -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -DCMAKE_SYSTEM_VERSION="10.0.19041.0" ^
+            -DBUILD_SHARED_LIBS=OFF ^
+            -DLLVM_ENABLE_ASSERTIONS=OFF ^
+            -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" ^
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
+            -DCMAKE_ASM_MASM_FLAGS="/nologo" ^
+            -DCMAKE_BUILD_TYPE=MinSizeRel ^
+            -DLLVM_TARGETS_TO_BUILD="X86"
+
+      - name: Build clang tools
+        run: cmake --build build --parallel 4 --target clangd clang-format clang-tidy
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          if-no-files-found: error
+          name: clang-tools-${{ matrix.isa }}
+          path: |
+            build/bin/clangd.exe
+            build/bin/clang-format.exe
+            build/bin/clang-tidy.exe

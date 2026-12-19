@@ -49,9 +49,22 @@ jobs:
           ref: refs/tags/${{ env.PROJECT_VERSION }}
           path: ${{ env.PROJECT_PATH }}
 
+      - name: Build host code generators
+        if: matrix.isa == 'AVX512'
+        run: |
+          rem Hosted runners do not always support AVX512.
+          set "_CL_=%_CL_:/arch:AVX512=%"
+          cmake -S %PROJECT_PATH%/llvm -B host -G Ninja ^
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -DCMAKE_SYSTEM_VERSION="%UCRTVersion%" -DCMAKE_BUILD_TYPE=Release ^
+            -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" ^
+            -DLLVM_TARGETS_TO_BUILD=X86 || exit /b 1
+          cmake --build host --parallel 4 --target llvm-min-tblgen llvm-tblgen clang-tblgen clang-tidy-confusable-chars-gen || exit /b 1
+          >> "%GITHUB_ENV%" echo HOST_TOOLS=-DLLVM_NATIVE_TOOL_DIR=%GITHUB_WORKSPACE%/host/bin
+
       - name: Configure
         run: |
-          cmake -S %PROJECT_PATH%/llvm -B build ^
+          cmake -S %PROJECT_PATH%/llvm -B build %HOST_TOOLS% ^
             -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
             -DCMAKE_SYSTEM_VERSION="%UCRTVersion%" ^
             -DBUILD_SHARED_LIBS=OFF ^

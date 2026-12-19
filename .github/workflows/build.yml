@@ -53,9 +53,9 @@ jobs:
         if: matrix.isa == 'AVX512'
         run: |
           rem Hosted runners do not always support AVX512.
-          set "_CL_=%_CL_:/arch:AVX512=%"
+          set "MSVC_COMPILE_PARA=%MSVC_COMPILE_PARA:/arch:AVX512=%"
           cmake -S %PROJECT_PATH%/llvm -B host -G Ninja ^
-            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_LINKER=%FILTERED_TOOLS%/x64/link.exe" ^
             -DCMAKE_SYSTEM_VERSION="%UCRTVersion%" -DCMAKE_BUILD_TYPE=Release ^
             -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" ^
             -DLLVM_TARGETS_TO_BUILD=X86 || exit /b 1
@@ -65,7 +65,7 @@ jobs:
       - name: Configure
         run: |
           cmake -S %PROJECT_PATH%/llvm -B build %HOST_TOOLS% ^
-            -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
+            -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_LINKER=%FILTERED_TOOLS%/x64/link.exe" ^
             -DCMAKE_SYSTEM_VERSION="%UCRTVersion%" ^
             -DBUILD_SHARED_LIBS=OFF ^
             -DLLVM_ENABLE_ASSERTIONS=OFF ^
@@ -77,6 +77,9 @@ jobs:
 
       - name: Build
         run: cmake --build build --parallel 4 --target clangd clang-format clang-tidy
+
+      - name: Check linker invocation
+        run: if not exist "%FILTERED_TOOLS%\x64\link.exe.used" exit /b 1
 
       - name: Verify binaries
         uses: emmettlu/setup-msvc/verify@v3

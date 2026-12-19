@@ -19,7 +19,6 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }} /Os
       PROJECT_REPOSITORY: llvm/llvm-project
       PROJECT_VERSION: llvmorg-22.1.8
       PROJECT_PATH: llvm-project
@@ -40,8 +39,8 @@ jobs:
         uses: emmettlu/setup-msvc@v3
         with:
           version: 143
-          prefer-size: true
-          release: true
+          compile-para: /arch:${{ matrix.isa }} /Os /GF
+          link-para: /DEBUG:NONE
 
       - name: Check out ${{ env.PROJECT_PATH }}
         uses: actions/checkout@v6

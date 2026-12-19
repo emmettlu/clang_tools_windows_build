@@ -19,15 +19,17 @@ jobs:
       run:
         shell: cmd
     env:
-      _CL_: /arch:${{ matrix.isa }}
+      _CL_: /arch:${{ matrix.isa }} /Os
+      PROJECT_REPOSITORY: llvm/llvm-project
+      PROJECT_VERSION: llvmorg-22.1.8
+      PROJECT_PATH: llvm-project
+      PROJECT_BIN: clang-tools
 
     steps:
-      - name: Check out LLVM 22.1.8
-        uses: actions/checkout@v6
-        with:
-          repository: llvm/llvm-project
-          ref: refs/tags/llvmorg-22.1.8
-          path: llvm-project
+      - name: Enable long paths
+        run: |
+          git config --system core.longpaths true || exit /b 1
+          reg add HKLM\SYSTEM\CurrentControlSet\Control\FileSystem /v LongPathsEnabled /t REG_DWORD /d 1 /f
 
       - name: Set up Windows SDK
         uses: emmettlu/setup-winsdk@v2
@@ -35,31 +37,52 @@ jobs:
           version: 10.0.19041.0
 
       - name: Set up MSVC
-        uses: emmettlu/setup-msvc@v2
+        uses: emmettlu/setup-msvc@v3
         with:
           version: 143
+          prefer-size: true
 
-      - name: Configure CMake
+      - name: Check out ${{ env.PROJECT_PATH }}
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PROJECT_REPOSITORY }}
+          ref: refs/tags/${{ env.PROJECT_VERSION }}
+          path: ${{ env.PROJECT_PATH }}
+
+      - name: Configure
         run: |
-          cmake -S llvm-project/llvm -B build ^
+          cmake -S %PROJECT_PATH%/llvm -B build ^
             -G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl ^
-            -DCMAKE_SYSTEM_VERSION="10.0.19041.0" ^
+            -DCMAKE_SYSTEM_VERSION="%UCRTVersion%" ^
             -DBUILD_SHARED_LIBS=OFF ^
             -DLLVM_ENABLE_ASSERTIONS=OFF ^
             -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" ^
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ^
             -DCMAKE_ASM_MASM_FLAGS="/nologo" ^
-            -DCMAKE_BUILD_TYPE=MinSizeRel ^
+            -DCMAKE_BUILD_TYPE=Release ^
             -DLLVM_TARGETS_TO_BUILD="X86"
 
-      - name: Build clang tools
+      - name: Build
         run: cmake --build build --parallel 4 --target clangd clang-format clang-tidy
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v6
+      - name: Verify binaries
+        uses: emmettlu/setup-msvc/verify@v3
+        with:
+          files: |
+            build/bin/clangd.exe
+            build/bin/clang-format.exe
+            build/bin/clang-tidy.exe
+
+      - name: Smoke test
+        if: matrix.isa == 'AVX2'
+        run: |
+          build\bin\clang-format.exe --version
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
         with:
           if-no-files-found: error
-          name: clang-tools-${{ matrix.isa }}
+          name: ${{ env.PROJECT_BIN }}_${{ runner.os }}-${{ matrix.isa }}
           path: |
             build/bin/clangd.exe
             build/bin/clang-format.exe
